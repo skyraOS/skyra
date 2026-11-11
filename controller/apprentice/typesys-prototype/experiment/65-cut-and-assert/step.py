@@ -126,6 +126,11 @@ and, once what it ran has arrived as var $8:
 Reply with JSON and nothing else: {"step": "<the lines, separated by \n>"}"""
 if LEVEL >= 9:
     SYSTEM = SYSTEM9
+# Level 10 is written whole too: $1 a series (the goal first), any var cut,
+# substitutions and holes, one head rule. Its text is prompts/level-10.txt.
+SYSTEM10 = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "level-10.txt")).read().rstrip("\n")
+if LEVEL >= 10:
+    SYSTEM = SYSTEM10
 READ, ASSERT = "cut", "assert"
 
 
@@ -180,7 +185,8 @@ def words_in(s, w):
 
 class Frame:
     def __init__(self, goal, tools):
-        self.held = {1: {"goal": goal, "tools": tools}}  # received and arrived, by level
+        # received and arrived, by level; at level 10 $1 is a series, the goal first
+        self.held = {1: [goal, *tools] if LEVEL >= 10 else {"goal": goal, "tools": tools}}
         self.lines = {}  # level -> line written
         self.next = 2
         self.shown = []  # what the model is shown, in level order
@@ -191,6 +197,10 @@ class Frame:
         for n in sorted(set(self.held) | set(self.lines)):
             if n in self.lines:
                 out.append(self.lines[n])
+            elif n == 1 and LEVEL >= 10:
+                r = self.held[1]
+                out.append("var $1: received\n" + "\n".join(
+                    f"  [{i}]: {json.dumps(x) if i == 1 else x}" for i, x in enumerate(r, 1)))
             elif n == 1:
                 r = self.held[1]
                 out.append(f"var $1: received\n  goal: {json.dumps(r['goal'])}\n  tools: [{', '.join(r['tools'])}]")
@@ -293,6 +303,127 @@ class Frame:
                 return "/".join(str(x).strip("/") if i else str(x).rstrip("/") for i, x in enumerate(parts))
             return parts[0] if len(parts) == 1 else parts
         return op, [out(n) for n in names]
+
+    def check10(self, step):
+        """Level 10: any var cut; substitution `:= $c ...`, hole `:= VALUE from $c ...`."""
+        lines = [l.strip() for l in step.strip().split("\n") if l.strip()]
+        if not lines:
+            raise Refused("instr", "the step is empty")
+        *body, send = lines
+        cuts, asserts = {}, {}
+        level = self.next
+        owned = {}
+
+        def own(p, n):
+            if p not in cuts:
+                raise Refused("untried", f"${n} uses ${p}, which is not a cut written before it in this step")
+            if p in owned:
+                raise Refused("untried", f"${p} is already used by ${owned[p]}: every cut is for exactly one assertion")
+            owned[p] = n
+
+        for line in body:
+            m = re.match(r'^cut \$(\d+) := (\S+)(?: / "(.*)")?$', line)
+            if m:
+                n, addr, w = int(m.group(1)), m.group(2), m.group(3)
+                if n != level:
+                    raise Refused("instr", f"${n} is not the next free level, ${level}")
+                a = ADDR.match(addr)
+                if not a or int(a.group(1)) not in self.held:
+                    raise Refused("cut", f"{addr} is not an address of a var this frame holds")
+                v = text(resolve(self, addr))
+                if w is not None and not words_in(v, w):
+                    raise Refused("unread", f'"{w}" is not a run of words in {addr}')
+                if (addr, w) in [(x["addr"], x["words"]) for x in cuts.values()]:
+                    raise Refused("repeated", f"{addr}{' / ' + repr(w) if w else ''} is cut twice")
+                goal = re.match(r'^\$1\[1\](?=\[|\.|$)', addr) is not None
+                cuts[n] = {"addr": addr, "words": w, "text": w if w is not None else v,
+                           "goal": goal, "arrived": int(a.group(1)) != 1}
+                level += 1
+                continue
+            m = re.match(r'^assert \$(\d+) := (\$\d+(?: \$\d+)*)$', line)
+            if m:  # substitution
+                n, ps = int(m.group(1)), [int(x[1:]) for x in m.group(2).split()]
+                if n != level:
+                    raise Refused("instr", f"${n} is not the next free level, ${level}")
+                for p in ps:
+                    own(p, n)
+                parts = [cuts[p]["text"] for p in ps]
+                v = parts[0] if len(parts) == 1 else "/".join(
+                    str(x).strip("/") if i else str(x).rstrip("/") for i, x in enumerate(parts))
+                asserts[n] = {"kind": "sub", "val": None, "value": [cuts[p] for p in ps], "reason": [],
+                              "v": v, "line": line}
+                level += 1
+                continue
+            m = re.match(r'^assert \$(\d+) := (\$\d+|\'[^\']*\'|null|exit\([01]\)) from((?: \$\d+)+)$', line)
+            if m:  # hole
+                n, val, ps = int(m.group(1)), m.group(2), [int(x[1:]) for x in m.group(3).split()]
+                if n != level:
+                    raise Refused("instr", f"${n} is not the next free level, ${level}")
+                vc = []
+                if val.startswith("$"):
+                    own(int(val[1:]), n)
+                    vc = [cuts[int(val[1:])]]
+                for p in ps:
+                    own(p, n)
+                if vc:
+                    v = vc[0]["text"]
+                elif val == "null":
+                    v = None
+                elif val.startswith("exit"):
+                    v = int(val[5])
+                else:
+                    v = val[1:-1]
+                asserts[n] = {"kind": "hole", "val": val, "value": vc, "reason": [cuts[p] for p in ps],
+                              "v": v, "line": line}
+                level += 1
+                continue
+            if re.match(r'^assert \$\d+ from', line):
+                raise Refused("instr", f"not a line of a step: {line}: a substitution is assert $n := $c ...; a hole is assert $n := VALUE from $c ...")
+            raise Refused("instr", f"not a line of a step: {line}")
+        unused = [n for n in cuts if n not in owned]
+        if unused:
+            raise Refused("unused", f"${unused[0]} is used by no assertion")
+        m = re.match(r'^final: (act|return):((?: \$\d+)+)$', send)
+        if not m:
+            raise Refused("instr", f"the step does not end in a final line, final: act: ... or final: return: ...: {send}")
+        op, names = m.group(1), [int(x[1:]) for x in m.group(2).split()]
+        every = {**self.asserts, **asserts}
+        for n in names:
+            if n not in every:
+                raise Refused("instr", f"${n} in the final is not an assertion of this frame")
+        uses_goal = lambda a: any(c["goal"] for c in a["value"] + a["reason"])
+        if op == "act":
+            if len(names) < 2:
+                raise Refused("fragment", "the act names fewer than two assertions")
+            if not any(uses_goal(every[n]) for n in names):
+                raise Refused("goal", "the act names no assertion that uses a cut of the goal")
+        else:
+            if every[names[0]]["val"] not in ("exit(0)", "exit(1)"):
+                raise Refused("instr", f"${names[0]}, the return's head, is not exit(0) or exit(1)")
+            for n in names[1:]:
+                a = every[n]
+                if not (a["kind"] == "hole" and a["value"] and a["value"][0]["arrived"]):
+                    raise Refused("item", f"${n} is not a hole whose value is a cut of what arrived")
+                if not any(c["goal"] for c in a["reason"]):
+                    raise Refused("item", f"${n} is not from a cut of the goal")
+        for a in asserts.values():
+            if a["val"] and a["val"].startswith("'"):
+                lit = a["val"][1:-1]
+                for v in self.held.values():
+                    if lit and words_in(text(v), lit) and len(lit) > 2:
+                        raise Refused("copies", f"'{lit}' is text a var holds: cut it instead")
+        for n in sorted(cuts):
+            c = cuts[n]
+            self.lines[n] = f"cut ${n} := {c['addr']}" + (f' / "{c["words"]}"' if c["words"] is not None else "")
+        for n in sorted(asserts):
+            self.lines[n] = asserts[n]["line"]
+        self.lines[level - 0.5] = send
+        self.asserts.update(asserts)
+        self.next = level
+        if op == "act":
+            return op, [every[n]["v"] for n in names]
+        return op, [every[names[0]]["v"]] + [
+            (" ".join(c["text"] for c in every[n]["reason"] if c["goal"]), every[n]["v"]) for n in names[1:]]
 
     def render(self):
         out = []
@@ -452,7 +583,7 @@ def run(goal, tools, cwd):
             step = ask(SYSTEM, prompt)
             print(f"--- ask (level ${f.next}), attempt {attempt + 1}\n{step}")
             try:
-                op, parts = f.check9(step) if LEVEL >= 9 else f.check(step)
+                op, parts = f.check10(step) if LEVEL >= 10 else f.check9(step) if LEVEL >= 9 else f.check(step)
                 break
             except Refused as r:
                 print(f"REFUSED {r.code}: {r.why}")
@@ -460,16 +591,24 @@ def run(goal, tools, cwd):
         else:
             print("gave up")
             return
+        if LEVEL >= 10 and op == "return":
+            print(f"=== return exit {parts[0]}" + "".join(f"; {g!r}: {v!r}" for g, v in parts[1:]))
+            return
         if LEVEL >= 9:
             if op == "return":
                 print(f"=== return {parts!r}")
                 return
             argv = [str(v) for v in parts if v is not None]
-            if any("/" in v and not v.startswith(os.path.dirname(os.path.abspath(__file__))) for v in argv[1:]):
+            # level 10 checks no head, so a head with a path is held to the test directory too
+            if any("/" in v and not v.startswith(os.path.dirname(os.path.abspath(__file__)))
+                   for v in (argv if LEVEL >= 10 else argv[1:])):
                 print(f"BLOCKED {argv}: a path outside the test directory")
                 return
-            p = subprocess.run(argv, capture_output=True, text=True, cwd=cwd)
-            arrival = {"exit": p.returncode, "stdout": p.stdout, "stderr": p.stderr}
+            try:
+                p = subprocess.run(argv, capture_output=True, text=True, cwd=cwd)
+                arrival = {"exit": p.returncode, "stdout": p.stdout, "stderr": p.stderr}
+            except OSError as e:  # a head that cannot be run arrives as a failure
+                arrival = {"exit": 127 if isinstance(e, FileNotFoundError) else 126, "stdout": "", "stderr": str(e)}
             print(f"=== ran {argv} -> {json.dumps(arrival)}")
             f.held[f.next] = arrival
             f.next += 1

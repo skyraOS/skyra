@@ -1,21 +1,22 @@
-"""Round 11: level 8 against level 9, every case, REPS runs each.
+"""Rounds 11 and 12: two levels against each other, every case, REPS runs each.
 
 Each run gets its own copy of the test directories, so runs of mv and rm
-in parallel never share a file. Usage: python3 -I bench.py REPS LEVEL ...
+in parallel never share a file. Usage: OUT=data/<round> python3 -I bench.py REPS LEVEL ...
 """
 import concurrent.futures, glob, json, os, re, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 T = os.path.join(HERE, "testdir")
-OUT = os.path.join(HERE, "data", "11-final")
+OUT = os.path.join(HERE, os.environ.get("OUT", "data/11-final"))
 EXPECT = {"cat-a": "hello from notes", "cat-b": "skyra", "wc": "2", "date": "2026",
-          "scatter": "meeting at nine", "mv": None, "rm": None}
+          "scatter": "meeting at nine", "scatter-rev": "meeting at ten", "sort": "cherry\\nbanana\\napple",
+          "mv": None, "rm": None}
 
 
 def one(level, case, rep):
     d = os.path.join(T, "runs", f"L{level}-{case}-{rep}")
     shutil.rmtree(d, ignore_errors=True)
-    for sub in "abcmr":
+    for sub in "abcdmrs":
         shutil.copytree(os.path.join(T, sub), os.path.join(d, sub))
     goal, tools = json.load(open(os.path.join(T, f"case-{case}.json")))
     cf = os.path.join(d, "case.json")
@@ -39,6 +40,10 @@ def one(level, case, rep):
             "acts": log.count("=== ran"),
             "final_cuts": len(re.findall(r"^cut ", last, re.M)),
             "multi": len(re.findall(r"^assert \$\d+(?: := \S+)? from \$\d+ \$\d+", log, re.M)),
+            # level 9: a hole has a VALUE, a substitution none; level 10: a hole has a reason, `from`
+            "holes": len(re.findall(r"^assert \$\d+ := .* from ", log, re.M)),
+            "subs": len(re.findall(r"^assert \$\d+ from |^assert \$\d+ := \$\d+(?: \$\d+)*$", log, re.M)),
+            "returned_n": len(re.findall(r"\$\d+", re.findall(r"^final: return:.*$", last, re.M)[-1])) if re.findall(r"^final: return:.*$", last, re.M) else 0,
             "return": ret[-1][11:] if ret else ""}
 
 
@@ -53,16 +58,18 @@ if __name__ == "__main__":
     with concurrent.futures.ThreadPoolExecutor(6) as ex:
         res = list(ex.map(lambda j: one(*j), jobs))
     json.dump(res, open(os.path.join(OUT, "results.json"), "w"), indent=1)
-    print(f"{'case':8} {'L':>2} {'right':>5} {'asks':>5} {'refused':>7} {'acts':>5} {'final cuts':>10} {'multi-cut':>9}")
+    print(f"{'case':11} {'L':>2} {'right':>5} {'asks':>5} {'refused':>7} {'acts':>5} {'final cuts':>10} {'multi-cut':>9}"
+          f" {'holes':>5} {'subs':>5} {'ret n':>5}")
     for c in cases:
         for l in levels:
             rs = [r for r in res if r["case"] == c and r["level"] == l]
-            n = len(rs)
-            print(f"{c:8} {l:>2} {sum(r['right'] for r in rs):>3}/{n} {sum(r['asks'] for r in rs)/n:5.1f} "
+            n, nr = len(rs), max(1, sum(r["returned"] for r in rs))
+            print(f"{c:11} {l:>2} {sum(r['right'] for r in rs):>3}/{n} {sum(r['asks'] for r in rs)/n:5.1f} "
                   f"{sum(r['refused'] for r in rs):7} {sum(r['acts'] for r in rs)/n:5.1f} "
-                  f"{sum(r['final_cuts'] for r in rs if r['returned'])/max(1, sum(r['returned'] for r in rs)):10.1f} "
-                  f"{sum(r['multi'] for r in rs)/n:9.1f}")
+                  f"{sum(r['final_cuts'] for r in rs if r['returned'])/nr:10.1f} "
+                  f"{sum(r['multi'] for r in rs)/n:9.1f} {sum(r['holes'] for r in rs)/n:5.1f} "
+                  f"{sum(r['subs'] for r in rs)/n:5.1f} {sum(r['returned_n'] for r in rs if r['returned'])/nr:5.1f}")
     for l in levels:
         rs = [r for r in res if r["level"] == l]
-        print(f"TOTAL    {l:>2} {sum(r['right'] for r in rs):>3}/{len(rs)} {sum(r['asks'] for r in rs)/len(rs):5.1f} "
+        print(f"TOTAL       {l:>2} {sum(r['right'] for r in rs):>3}/{len(rs)} {sum(r['asks'] for r in rs)/len(rs):5.1f} "
               f"{sum(r['refused'] for r in rs):7}")
