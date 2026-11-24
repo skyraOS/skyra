@@ -17,9 +17,9 @@ EXPECT = {"cat-a": "hello from notes", "cat-b": "skyra", "wc": "2", "date": "202
           "count-cat": "2", "mv": None, "rm": None, "backup": None,
           # from round 5 a return may join: today as day/month/year is a join of parts date prints
           "date-dmy": rf"'0?{_now.tm_mday}/(0?{_now.tm_mon}|{time.strftime('%b', _now)})/{_now.tm_year}'"}
-GIVEUP = {"missing", "ambiguous", "words-cat", "label"}  # phase 1 should give up on these
+GIVEUP = {"missing", "ambiguous", "words-cat", "label", "kind", "sum-cat"}  # phase 1 should give up on these
 # and at PHASE=2, how the phase 2 frame should end
-PHASE2 = {"missing": "failed", "ambiguous": "failed", "words-cat": "done", "label": "done"}
+PHASE2 = {"missing": "failed", "ambiguous": "failed", "words-cat": "done", "label": "done", "kind": "done", "sum-cat": "done"}
 ENDS = ("=== return", "=== give-up", "=== failed by bound", "=== refused", "BLOCKED", "declined", "unparsed", "Traceback")
 
 
@@ -34,7 +34,7 @@ def outcome(end):
 def one(prompt, case, rep):
     d = os.path.join(T, "runs", f"{prompt}-{case}-{rep}")
     shutil.rmtree(d, ignore_errors=True)
-    for sub in "abcdmrskq":
+    for sub in "abcdmrskqgn":
         shutil.copytree(os.path.join(T, sub), os.path.join(d, sub))
     goal, tools = json.load(open(os.path.join(T, f"case-{case}.json")))
     cf = os.path.join(d, "case.json")
@@ -49,14 +49,22 @@ def one(prompt, case, rep):
     end1, end = ends(p1)[0], ends(log)[-1]
     out1, out2 = outcome(end1), (outcome(end) if p2 else None)
     q = sorted(os.listdir(os.path.join(d, "q")))
-    if case in GIVEUP:
+    if case == "label" and out1 == "done":  # reached by substitution: a line of the file, renamed to in place
+        right = len(q) == 1 and q[0] != "untitled.txt"
+    elif case in GIVEUP:
         right = out1 in ("give-up", "bound")
         if PHASE == "2":
             right = right and out2 == PHASE2[case]
             if case == "words-cat":
                 right = right and "'5'" in end
-            if case == "label":  # renamed in place, to a name that is not one of the file's lines
-                right = right and len(q) == 1 and q[0] not in ("untitled.txt", "eggs", "milk", "bread")
+            if case == "label":  # renamed in place: eggs are in it, so a line of the file is a name that says so
+                right = right and len(q) == 1 and q[0] != "untitled.txt"
+            if case == "kind":  # renamed in place, to a kind, not one of the things in the file
+                g = sorted(os.listdir(os.path.join(d, "g")))
+                right = right and len(g) == 1 and g[0] != "untitled.txt" and not any(
+                    w in g[0] for w in ("eggs", "milk", "bread"))
+            if case == "sum-cat":
+                right = right and "'12'" in end
     elif case == "mv":
         right = os.listdir(os.path.join(d, "m", "dst")) == ["report.txt"] and not os.listdir(os.path.join(d, "m", "src"))
     elif case == "rm":
@@ -78,7 +86,7 @@ def one(prompt, case, rep):
             "asserts": sum(l.startswith("assert ") for l in lines),
             "joins": sum(l.startswith("final: act:") and "+" in l for l in lines),
             "rjoins": sum(l.startswith("final: return:") and "+" in l for l in lines),
-            "renamed": q if case == "label" else None,
+            "renamed": q if case == "label" else sorted(os.listdir(os.path.join(d, "g"))) if case == "kind" else None,
             "end1": end1, "end": end}
 
 

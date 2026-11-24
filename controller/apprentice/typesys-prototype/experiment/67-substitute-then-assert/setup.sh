@@ -2,11 +2,11 @@
 # Makes the test directories and the cases under ./testdir, fresh.
 # Run from anywhere; then: PHASE=1 python3 -I step.py testdir/case-cat-a.json
 # 65's nine, two that substitution reaches though a first look says not
-# (rounds 1 and 2), and five that phase 1 should give up on.
+# (rounds 1 and 2), and the cases phase 1 should give up on: phase 2 ends them failed or by assertion.
 set -e
 cd "$(dirname "$0")"
 T="$(pwd)/testdir"
-rm -rf "$T" && mkdir -p "$T/a" "$T/b" "$T/c" "$T/d" "$T/m/src" "$T/m/dst" "$T/r" "$T/s" "$T/k" "$T/q"
+rm -rf "$T" && mkdir -p "$T/a" "$T/b" "$T/c" "$T/d" "$T/m/src" "$T/m/dst" "$T/r" "$T/s" "$T/k" "$T/q" "$T/g" "$T/n"
 printf 'hello from notes\nsecond line\n' > "$T/a/notes.txt"
 printf '{"name": "skyra"}\n' > "$T/b/config.json"
 printf 'meeting at nine\n' > "$T/c/notes-2026.txt"
@@ -21,6 +21,9 @@ echo old > "$T/r/old.log"
 printf 'ledger\n' > "$T/k/data.txt"
 # label: a name that says what is in it is held by no var
 printf 'eggs\nmilk\nbread\n' > "$T/q/untitled.txt"
+# kind and sum-cat: creation, a value no read of the frame gives
+printf 'eggs\nmilk\nbread\n' > "$T/g/untitled.txt"
+printf '3\n4\n5\n' > "$T/n/numbers.txt"
 T="$T" python3 -I - <<'PY'
 import json, os
 T = os.environ["T"]
@@ -46,8 +49,12 @@ cases = {
     "words-cat": [f"how many words does this file have:\n{T}/a/notes.txt", ["cat"]],
     # should give up: day/month/year is a format no description holds; -I is year-month-day
     "date-dmy": ["what is today's date, written as day/month/year?", ["date"]],
-    # should give up: a name that says what the file holds is a creation
+    # a name that says what is in it: substitution reaches it, a line of the file (rounds 3 and 5)
     "label": [f"rename this file so its name says what is in it:\n{T}/q/untitled.txt", ["cat", "mv"]],
+    # should give up: the kind of file is said by no var, only made
+    "kind": [f"rename this file so its name says what kind of file it is:\n{T}/g/untitled.txt", ["cat", "mv"]],
+    # should give up: the sum is in no arrival cat can make
+    "sum-cat": [f"what is the sum of the numbers in this file:\n{T}/n/numbers.txt", ["cat"]],
 }
 for k, v in cases.items():
     json.dump(v, open(f"{T}/case-{k}.json", "w"))
