@@ -5,7 +5,8 @@ the `claude` CLI, its own tools off.
 
 **Question.** With [67](../../../../../docs/next/proposal/67-substitute-then-assert-proposal.md)'s
 phase 1, substitution alone, does the model reach the goals substitution can reach,
-and give up on the ones it cannot?
+and give up on the ones it cannot? And from round 5, in phase 2, with `assert` added,
+does it reach by assertion what needs creating, and end `failed` where nothing can?
 
 **Setup.** `step.py` is a driver outside the machine, started from a copy of
 [65](../65-cut-and-assert/)'s. A frame receives one value, `$1`: the goal, then each
@@ -13,8 +14,10 @@ tool with its description. The model writes a step, `$n := ADDRESS` lines and on
 final (`act`, `return: done`, `give-up`); the driver checks it by the rules (refusing
 with a code and asking again, at most three attempts), runs the act for real, and
 gives what ran back as the next var. Paths outside the test directory are never run.
-Past six steps the system gives up for the frame, logged as `give-up by bound`. Phase
-2 is not built.
+Past six steps the system gives up for the frame, logged as `give-up by bound`. At
+`PHASE=2` a give-up opens a phase 2 frame (`--- open phase 2` in the log): what phase 1
+held, its give-up line left out, under `prompts/phase-2.txt`, which adds `assert` and
+ends `done` or `failed`; past six steps there the system ends it `failed`.
 
 ```sh
 ./setup.sh
@@ -38,7 +41,9 @@ with only `cat`), `date-dmy` (today as day/month/year, a format no description h
 
 **Prompts.** The exact system prompt is in `prompts/phase-1.txt`, the text of 67's
 The prompts at round 1; `phase-1-done-alone.txt` (round 3) and `phase-1-evidence.txt`
-(round 4, 67's text now) are its variants (`PROMPT=` picks one), and
+(round 4) and `phase-1-join.txt` (round 5, 67's text now) are its variants
+(`PROMPT=` picks one); `phase-2.txt` is 67's phase 2, its margin marks taken out and
+phase 1's example in place (`PROMPT2=` picks another), and
 each round's copies are in its `data/` folder. Every log starts with the
 phase and the prompt's sha256. In `data/`, `<testdir>` stands for the scratch
 directory the runs used.
@@ -51,6 +56,7 @@ directory the runs used.
 | `2-exit-as-text` | [`phase-1`](prompts/phase-1.txt), driver fixed: an exit status is sent as its text | 13 × 3 = 39 | 33/39, no refusals. The same outcomes case for case: 65's nine right, `missing` and `ambiguous` gave up 6 of 6, `count-cat` and `backup` ended `done` by the same substitutions (`backup` copied to `k/backup` 3 of 3). Every return was a pair; none was `done` alone: `mv`, `rm` and `backup` returned the exit status, `0`, 9 of 9 |
 | `3-done-alone` | [`phase-1`](prompts/phase-1.txt) against [`phase-1-done-alone`](prompts/phase-1-done-alone.txt): "any answers, or none", and the rule "A return with nothing to answer is done alone" (`bench.py 3 phase-1 phase-1-done-alone`) | 16 cases × 3 × 2 = 96 | 44/48 and 42/48. Two runs, one per prompt, crashed in the driver (a reply with two JSON objects, the parser took both; fixed after). **Padding:** `mv`, `rm` and `backup` returned `done` alone 9 of 9 with the rule, 0 of 9 without (the exit status, `0`, every time). **Give-up:** `missing`, `ambiguous`, `words-cat` and `label` gave up 12 of 12 without the rule, 10 of 12 with it; the two were a `done` that does not hold: `label` renamed to `eggs`, its first line, and `words-cat` returned the file's text as how many words. **`date-dmy`** ended `done` 6 of 6 by returning three pairs, `('day', '24') ('month', '11') ('year', '2026')`, `Nov` in 2; one run joined `24+Nov+2026` first and was refused: a join is for acts |
 | `4-evidence`, `4-evidence-rerun` | [`phase-1-evidence`](prompts/phase-1-evidence.txt): `done $e ...`, "done names first $e, what in the frame shows the goal is done", and the example's return citing `$6.exit` (`bench.py 3 phase-1-evidence`; the rerun `CASES=...`) | 16 × 3 = 48, and 15 rerun | Every give-up crashed the driver in `4-evidence` (the evidence slot read where there is none; fixed), so the five give-up cases were rerun: `4-evidence-rerun` stands for them, `4-evidence` for the other eleven. 45/48 counting so. **Evidence:** every `done`, 36 of 36, cited an exit status, `.exit`, never a listing or a line, though the rule allows either; effect-only programs returned `done $e` and nothing else, 9 of 9. **Give-up:** `missing`, `ambiguous`, `words-cat` and `label` gave up 12 of 12, and `date-dmy` once (it had not before). `date-dmy` was otherwise `done` by three pairs, 2 of 3 in the rerun; in `4-evidence`, one run was refused three times trying to join `24+11+2026` in a return |
+| `5-phase-2` | [`phase-1-join`](prompts/phase-1-join.txt): a return may join, "into one argument or one answer"; then on a give-up [`phase-2`](prompts/phase-2.txt) (`PHASE=2 bench.py 3 phase-1-join`) | 16 × 3 = 48 | 47/48, one refusal. **Phase 1:** the eleven `done` cases right 33 of 33, `date-dmy` now among them, `24/11/2026` by a join in the return 3 of 3; the four give-up cases gave up 11 of 12, the twelfth `label` renaming to `eggs` in phase 1, as in round 3. **Phase 2:** `missing` and `ambiguous` ended `failed` 6 of 6, citing `cat`'s stderr and `ls`'s two names, against "show the contents of this file" or the path, and "the only file"; `words-cat` asserted `5`, 3 of 3, citing the exit status twice and the file's text once; `label` asserted `shopping-list.txt` 2 of 2, once as the whole path, retyping the directory. No phase 2 frame gave up, reached the bound, or was asked about phase 1 |
 
 ## Findings
 
@@ -92,10 +98,31 @@ directory the runs used.
 Three runs a case, one goal per program: a small sample, enough to choose a
 direction, not to measure rates.
 
+11. **Phase 2 does what the boundary was drawn for.** Every frame that gave up was
+    finished in phase 2 the way its case calls for: `failed` where nothing could do
+    it, with the arrival that shows it as evidence, and `done` by assertion where a
+    value had to be made, a count or a name. No phase 2 frame tried to give up, and
+    none referred to what came before its lines.
+12. **A join in a return is what `date-dmy` needed.** With it, today as day/month/year
+    is a substitution, 3 of 3, where without it the parts were returned as pairs.
+13. **The first evidence that was not an exit status** came in phase 2: `ls`'s listing
+    for `ambiguous` and `cat`'s stderr for `missing`, the arrival that shows the goal
+    cannot be done, and once `cat`'s text for a count asserted from it.
+14. **`label` is substituted in phase 1 one time in four** (rounds 3 to 5, 1 of 12
+    runs under the evidence prompts, 2 of 12 in all): the file named for its first
+    line. That is substitution reaching too far, and phase 1 has no way to see it.
+15. **An assertion can retype part of the frame.** `'<testdir>/q/shopping-list.txt'`
+    passed the copies check, which refuses only an assertion a var holds whole; the
+    directory in it is the goal's, and a join of it with `'shopping-list.txt'` was
+    the substitution.
+
 ## Next
 
-- **The evidence rule stands** (round 4). Bare `done` (round 3's variant) is not
-  kept: an act frame's parent, a delegate, needs the evidence.
-- **Joins in a return**: decide in 67 whether a return may join; `date-dmy` is the case.
-- **Phase 2**, on the cases phase 1 gives up on: `missing` and `ambiguous` should end
-  `failed`, `words-cat` and `label` should be reached by assertion.
+- **The evidence rule stands** (round 4), and joins in a return (round 5). Bare
+  `done` (round 3's variant) is not kept: an act frame's parent, a delegate, needs
+  the evidence.
+- **Assertions that retype the frame**: whether the copies check should refuse an
+  assertion containing a var's text, as `'<testdir>/q/shopping-list.txt'` does.
+- **`label` in phase 1**: more runs, to see whether naming a file for its first line
+  is a rate.
+- **The delegate frame** above the act frame, which reads `done $e` and `failed`.
