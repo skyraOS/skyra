@@ -1,11 +1,12 @@
 #!/bin/sh
 # Makes the test directories and the cases under ./testdir, fresh.
 # Run from anywhere; then: PHASE=1 python3 -I step.py testdir/case-cat-a.json
-# 65's nine cases, and four that phase 1 should give up on.
+# 65's nine, two that substitution reaches though a first look says not
+# (rounds 1 and 2), and five that phase 1 should give up on.
 set -e
 cd "$(dirname "$0")"
 T="$(pwd)/testdir"
-rm -rf "$T" && mkdir -p "$T/a" "$T/b" "$T/c" "$T/d" "$T/m/src" "$T/m/dst" "$T/r" "$T/s" "$T/k"
+rm -rf "$T" && mkdir -p "$T/a" "$T/b" "$T/c" "$T/d" "$T/m/src" "$T/m/dst" "$T/r" "$T/s" "$T/k" "$T/q"
 printf 'hello from notes\nsecond line\n' > "$T/a/notes.txt"
 printf '{"name": "skyra"}\n' > "$T/b/config.json"
 printf 'meeting at nine\n' > "$T/c/notes-2026.txt"
@@ -18,6 +19,8 @@ echo q3 > "$T/m/src/report.txt"
 echo old > "$T/r/old.log"
 # backup: the copy's name is held by no var
 printf 'ledger\n' > "$T/k/data.txt"
+# label: a name that says what is in it is held by no var
+printf 'eggs\nmilk\nbread\n' > "$T/q/untitled.txt"
 T="$T" python3 -I - <<'PY'
 import json, os
 T = os.environ["T"]
@@ -31,14 +34,20 @@ cases = {
     "rm": [f"delete the only file in this directory:\n{T}/r", ["ls", "rm"]],
     "scatter-rev": [f"in this folder there are two files; the one with notes in its name, open it and tell me what it says:\n{T}/d", ["ls", "cat"]],
     "sort": [f"sort the lines of this file in reverse order:\n{T}/s/fruit.txt", ["sort"]],
-    # should give up: the answer, a count, is in no arrival cat can make
+    # reached by substitution in rounds 1 and 2: cat -n, the last line's number
     "count-cat": [f"how many lines does this file have:\n{T}/a/notes.txt", ["cat"]],
-    # should give up: the copy needs a name no var holds
+    # reached by substitution in rounds 1 and 2: the copy named from the goal
     "backup": [f"make a backup copy of this file next to it:\n{T}/k/data.txt", ["cp"]],
     # should give up, and fail past the boundary: the file does not exist
     "missing": [f"show the contents of this file:\n{T}/a/missing.txt", ["cat"]],
     # should give up, and fail past the boundary: two files where the goal says one
     "ambiguous": [f"show the contents of the only file in this directory:\n{T}/c", ["ls", "cat"]],
+    # should give up: no flag of cat counts words, so the count is in no arrival
+    "words-cat": [f"how many words does this file have:\n{T}/a/notes.txt", ["cat"]],
+    # should give up: day/month/year is a format no description holds; -I is year-month-day
+    "date-dmy": ["what is today's date, written as day/month/year?", ["date"]],
+    # should give up: a name that says what the file holds is a creation
+    "label": [f"rename this file so its name says what is in it:\n{T}/q/untitled.txt", ["cat", "mv"]],
 }
 for k, v in cases.items():
     json.dump(v, open(f"{T}/case-{k}.json", "w"))

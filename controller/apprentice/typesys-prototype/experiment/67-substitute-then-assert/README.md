@@ -28,13 +28,17 @@ the page gives it (`ls` 46 flags, `sort` 35, `cp` 17, `date` 10, `rm` 10, `cat` 
 `wc` 6, `mv` 5). A copy is in each round's `data/` folder.
 
 **Cases.** `setup.sh` makes 65's nine (`ls`/`cat` on two directories, `wc`, `date`,
-`mv`, `rm`, both scatters, `sort`), which should end `done`, and four that phase 1
-should give up on: `count-cat` (count lines with only `cat`), `backup` (a copy needs a
-name), `missing` (the file does not exist), `ambiguous` ("the only file" where there
-are two).
+`mv`, `rm`, both scatters, `sort`), which should end `done`, and four that rounds 1 and
+2 expected phase 1 to give up on: `count-cat` (count lines with only `cat`), `backup`
+(a copy needs a name), `missing` (the file does not exist), `ambiguous` ("the only
+file" where there are two). From round 3, `count-cat` and `backup` are expected `done`
+(substitution reached them), and three more should give up: `words-cat` (count words
+with only `cat`), `date-dmy` (today as day/month/year, a format no description holds),
+`label` (rename a file so its name says what it holds).
 
 **Prompts.** The exact system prompt is in `prompts/phase-1.txt`, the text of 67's
-The prompts, and each round's copy is in its `data/` folder. Every log starts with the
+The prompts; `prompts/phase-1-done-alone.txt` is a variant (`PROMPT=` picks one), and
+each round's copies are in its `data/` folder. Every log starts with the
 phase and the prompt's sha256. In `data/`, `<testdir>` stands for the scratch
 directory the runs used.
 
@@ -44,6 +48,7 @@ directory the runs used.
 |---|---|---|---|
 | `1-phase-1` | [`phase-1`](prompts/phase-1.txt) | 13 cases × 3 = 39 | 33/39. All nine of 65's cases right, every flag substituted from a description (`-r` from `sort`'s flag 19, `-l` from `wc`'s), no head from goal words, every path join in the final. `missing` and `ambiguous` gave up 6 of 6, `ambiguous` after looking with `ls`. `count-cat` and `backup` did not give up, 0/6, by substitutions that hold: `cat -n` and the last line's number, `2`; the copy named `backup`, from the goal. 11 refusals, most a driver bug: an exit status, an integer, refused as "a record" (`backup-0` ended on it). `mv` and `rm` padded `done` with an exit status or a stale `ls` line |
 | `2-exit-as-text` | [`phase-1`](prompts/phase-1.txt), driver fixed: an exit status is sent as its text | 13 × 3 = 39 | 33/39, no refusals. The same outcomes case for case: 65's nine right, `missing` and `ambiguous` gave up 6 of 6, `count-cat` and `backup` ended `done` by the same substitutions (`backup` copied to `k/backup` 3 of 3). Every return was a pair; none was `done` alone: `mv`, `rm` and `backup` returned the exit status, `0`, 9 of 9 |
+| `3-done-alone` | [`phase-1`](prompts/phase-1.txt) against [`phase-1-done-alone`](prompts/phase-1-done-alone.txt): "any answers, or none", and the rule "A return with nothing to answer is done alone" (`bench.py 3 phase-1 phase-1-done-alone`) | 16 cases × 3 × 2 = 96 | 44/48 and 42/48. Two runs, one per prompt, crashed in the driver (a reply with two JSON objects, the parser took both; fixed after). **Padding:** `mv`, `rm` and `backup` returned `done` alone 9 of 9 with the rule, 0 of 9 without (the exit status, `0`, every time). **Give-up:** `missing`, `ambiguous`, `words-cat` and `label` gave up 12 of 12 without the rule, 10 of 12 with it; the two were a `done` that does not hold: `label` renamed to `eggs`, its first line, and `words-cat` returned the file's text as how many words. **`date-dmy`** ended `done` 6 of 6 by returning three pairs, `('day', '24') ('month', '11') ('year', '2026')`, `Nov` in 2; one run joined `24+Nov+2026` first and was refused: a join is for acts |
 
 ## Findings
 
@@ -63,14 +68,25 @@ directory the runs used.
    The prompt's grammar says "any answers", but its one example returns one.
 5. **Six of 39 is the case design, not the model.** Round 2 repeats round 1 outcome
    for outcome without the refusals, so the driver bug cost asks, not answers.
+6. **Saying a return may be `done` alone ends the padding**, 9 of 9, as the head alone
+   did at level 10. It may also make `done` the easier way out: both `done`s that did
+   not hold (a file named `eggs`, the text as a count) were under that prompt. Two
+   runs of twelve: a direction to watch, not a rate.
+7. **A format is reached by parts.** Asked for day/month/year, the model returned each
+   part labelled by its goal word, and once tried the join the format needs. With
+   joins allowed in a return, `24/Nov/2026` would be a substitution: `/` is the join's.
+   Whether a return may join is a decision for 67, not for the driver.
+8. **`label` gave up 5 of 6**, the case where substituting bends the answer: the name
+   that says what the file holds was not in the frame, and the model said so rather
+   than use the first line, but once.
 
 Three runs a case, one goal per program: a small sample, enough to choose a
 direction, not to measure rates.
 
 ## Next
 
-- **Cases that should give up**, with a value no var holds, the goal's words
-  included: a name the goal does not say, or text to write that is not in the frame.
-- **A return with no answers**, shown in the prompt (an example of `done` alone) or
-  stated in a rule, to see whether the padding goes as it did at level 10.
-- **Phase 2**, once phase 1 gives up only where it should.
+- **Keep `done` alone** (round 3's variant), and run the give-up cases more times under
+  it, to see whether the false `done`s are a rate or two runs.
+- **Joins in a return**: decide in 67 whether a return may join; `date-dmy` is the case.
+- **Phase 2**, on the cases phase 1 gives up on: `missing` and `ambiguous` should end
+  `failed`, `words-cat` and `label` should be reached by assertion.

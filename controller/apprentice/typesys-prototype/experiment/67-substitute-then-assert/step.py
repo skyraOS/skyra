@@ -10,7 +10,8 @@ import hashlib, json, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PHASE = int(os.environ.get("PHASE", "1"))
-SYSTEM = open(os.path.join(HERE, "prompts", f"phase-{PHASE}.txt")).read().rstrip("\n")
+PROMPT = os.environ.get("PROMPT", f"phase-{PHASE}")  # a variant of the phase's prompt, by its file in prompts/
+SYSTEM = open(os.path.join(HERE, "prompts", f"{PROMPT}.txt")).read().rstrip("\n")
 TOOLS = json.load(open(os.path.join(HERE, "tools.json")))
 STEPS = 6  # the step bound: past it, the system gives up for the frame
 
@@ -177,13 +178,15 @@ def ask(system, prompt):
     if out.get("stop_reason") == "refusal":
         raise SystemExit("declined: stop_reason refusal")
     res = out["result"].strip()
-    i, j = res.find("{"), res.rfind("}")
-    return json.loads(res[i:j + 1])["step"]
+    try:  # the first JSON object in the reply; a reply may hold more than one
+        return json.JSONDecoder().raw_decode(res[res.find("{"):])[0]["step"]
+    except (ValueError, KeyError, TypeError):
+        raise SystemExit(f"unparsed reply: {res[:500]!r}")
 
 
 def run(goal, tools, cwd):
     f = Frame(goal, tools)
-    print(f"--- prompt: phase {PHASE}, sha256 {hashlib.sha256(SYSTEM.encode()).hexdigest()[:12]}")
+    print(f"--- prompt: phase {PHASE}, {PROMPT}, sha256 {hashlib.sha256(SYSTEM.encode()).hexdigest()[:12]}")
     for _ in range(STEPS):
         prompt = f.render()
         for attempt in range(3):
