@@ -95,7 +95,8 @@ literal, no `null`, no `exit(…)`: none is held by a var.
   items, with no reason between them: the goal words are a label the
   parent can substitute by, not a claim, and both halves are parts of vars, so
   the pair is checked like any substitution. A return that is done with
-  nothing to answer, `mv` or `rm`, is `done` alone.
+  nothing to answer, `mv` or `rm`, is `done` and its evidence alone (Done
+  leads with the exit status).
 
 ## The return contract
 
@@ -105,7 +106,7 @@ outcome, and the outcome, not the words, is logged.
 
 | Outcome | Phase | The model writes | Requires | The system's next move |
 |---|---|---|---|---|
-| `done` | 1, 2 | `final: return: done $g $a …` | answers, or none: each a substitution of a part of the goal, then one of a part of what arrived | return to the parent |
+| `done` | 1, 2 | `final: return: done $e $g $a …` | `$e` a substitution of an arrival's exit status, `0`; then answers, or none: each a substitution of a part of the goal, then one of a part of what arrived | return to the parent |
 | `give-up` | 1 | `final: give-up` | nothing | open a phase 2 frame |
 | `failed` | 2 | `final: return: failed $e $g` | `$e` a substitution of a part of what arrived or was received, `$g` one of a part of the goal | return to the parent |
 
@@ -114,6 +115,38 @@ outcome, and the outcome, not the words, is logged.
   a value.
 - **A goal answered "no" is `done`.** "Is there a file called x?" with
   none is `done`, its answer the empty listing beside the words it answers.
+
+### Done leads with the exit status
+
+**`done` cites the world, as `failed` does.** An act frame's parent is a
+delegate frame, and what it needs first of a child is whether the child is
+done. So `done` names first `$e`, the exit status of the act that did it, a
+substitution of an arrival's `.exit`, and the driver refuses it unless the
+status is `0`. Then come the answers, if any.
+
+```text
+rm:    $10 := $9.exit
+       final: return: done $10
+date:  $5 := $3.exit
+       $6 := $1[1] / "what time is it?"
+       $7 := $3.stdout
+       final: return: done $5 $6 $7
+```
+
+- **It is provenance, not proof.** The claim is the model's; the status is
+  what the world returned, at an address the log holds. `mv … eggs` exits
+  `0` as surely as the right `mv` does: whether the act was the right one
+  is the parent's to judge, and 66's.
+- **It is its own slot, not an answer.** Paired with goal words, an exit
+  status reads as answering them: `'delete the only file in this
+  directory': '0'`, as every effect-only return wrote it in the
+  experiment's rounds 1 to 3. As `$e` it answers only "is it done".
+- **It is what the model wrote unasked.** With answers as pairs and no
+  evidence slot, effect-only returns cited the exit status 9 of 9 (the
+  experiment's rounds 2 and 3); told that `done` could stand alone, they
+  dropped it 9 of 9. The rule keeps what the model reached for, in its
+  own place. It is level 8's first line item, the exit and its evidence,
+  without the asserted `exit(0)`.
 
 ### Give-up
 
@@ -205,6 +238,7 @@ event ::= …                                         64's, 65's and 66's
 | `null` asserted where no argument is needed | nothing sent in phase 1; `null` an assertion in phase 2 |
 | a return's head: `exit(0)` or `exit(1)`, asserted | an outcome of the contract: `done`, `give-up`, `failed` |
 | a return's answers: holes, an arrival from goal words | pairs of substitutions: goal words, then what arrived |
+| `exit(0)` asserted from what arrived, a line item | `done $e`: an arrival's exit status, substituted, `0`, first |
 | the premise: honest cuts serve memory | removed |
 | one frame, one prompt | two phases, two frames, two prompts, the second the first plus `assert` |
 
@@ -285,7 +319,7 @@ A step is lines of this kind:
   $n := ADDRESS / "words"            substitute a run of words in it, matched by its text
 and it ends with one final line:
   final: act: $h $a ...              run the head $h, with any arguments $a ...
-  final: return: done $g $a ...      the goal is done: return any answers to the frame that asked, each $g, the part of the goal it answers, then $a, the answer
+  final: return: done $e $g $a ...   the goal is done: $e, the exit status of the act that did it; then any answers to the frame that asked, each $g, the part of the goal it answers, then $a, the answer
   final: give-up                     give up: what this frame holds cannot reach the goal
 
 ADDRESS: a var's level and a part of it: $k, $k.field, $k[i] (item or line i, from 1), $k[i:j], combined: $1[1][2], $1[2].flags[1], $3.stdout[1].
@@ -295,6 +329,7 @@ Rules. A step that breaks one is refused, and you are asked again:
 - Substitute only from what you received and what arrived, never from a line of a step. Never substitute the same part twice in a step.
 - Every var a step declares is named in its final.
 - In an act, the first var named is the head: a tool's name.
+- done names first the exit status of the act that did it, 0, from what arrived.
 - Every answer in a return is two vars: a part of the goal, then a part of what arrived.
 - Number the step's lines from the next free level, in order.
 
@@ -312,7 +347,7 @@ var $1: received
 Next free level: $2
 {"step": "$2 := $1[2].name\n$3 := $1[2].flags[1] / \"-i\"\n$4 := $1[1] / \"error\"\n$5 := $1[1][2]\nfinal: act: $2 $3 $4 $5"}
 and, once what it ran has arrived as var $6:
-{"step": "$7 := $1[1] / \"the lines that mention error\"\n$8 := $6.stdout\nfinal: return: done $7 $8"}
+{"step": "$7 := $6.exit\n$8 := $1[1] / \"the lines that mention error\"\n$9 := $6.stdout\nfinal: return: done $7 $8 $9"}
 
 Reply with JSON and nothing else: {"step": "<the lines, separated by \n>"}
 ```
@@ -335,7 +370,7 @@ Reply with JSON and nothing else: {"step": "<the lines, separated by \n>"}
 +   assert $n := VALUE                 assert a value no var holds
   and it ends with one final line:
     final: act: $h $a ...              run the head $h, with any arguments $a ...
-    final: return: done $g $a ...      the goal is done: return any answers to the frame that asked, each $g, the part of the goal it answers, then $a, the answer
+    final: return: done $e $g $a ...   the goal is done: $e, the exit status of the act that did it; then any answers to the frame that asked, each $g, the part of the goal it answers, then $a, the answer
 ~   final: return: failed $e $g        the goal cannot be done: $e, a part of what arrived or was received that shows it; $g, the part of the goal it contradicts
 
   ADDRESS: a var's level and a part of it: $k, $k.field, $k[i] (item or line i, from 1), $k[i:j], combined: $1[1][2], $1[2].flags[1], $3.stdout[1].
@@ -346,7 +381,8 @@ Reply with JSON and nothing else: {"step": "<the lines, separated by \n>"}
     - Substitute only from what you received and what arrived, never from a line of a step. Never substitute the same part twice in a step.
     - Every var a step declares is named in its final.
     - In an act, the first var named is the head: a tool's name.
-    - Every answer in a return is two vars: a part of the goal, then a part of what arrived.
+    - done names first the exit status of the act that did it, 0, from what arrived.
+- Every answer in a return is two vars: a part of the goal, then a part of what arrived.
 +   - Assert only what no var holds. A value a var holds, a flag among them, is substituted.
 +   - An assertion is remembered with everything this frame holds: the same frame will mean the same value again.
     - Number the step's lines from the next free level, in order.
