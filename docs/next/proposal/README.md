@@ -136,6 +136,18 @@ New implementation proposals:
   part's importance is learned from history: reach toward the root, then
   spread within the program, then condensation by containment, never
   length. Draft (2026-11-10).
+- [67 — Amendment to 65: substitute first, assert after giving up](67-substitute-then-assert-proposal.md):
+  there are no holes. A frame first may only substitute, `$n := ADDRESS`,
+  one line, every var one part of a var it sees, joins only in what it
+  sends; it ends `done` or `give-up`. Tools carry their full descriptions,
+  so flags are substituted. Give-up
+  is an outcome of the system's return contract, a transition of the
+  program; the model is never told it opens creation. A new phase 2 frame,
+  holding phase 1's lines without the give-up, adds `assert`: a value no
+  var holds, with no reason cited, everything the frame holds being its
+  reason. `failed` exists only past the give-up boundary and needs
+  evidence. Abstraction is learned after creations, not declared before.
+  Draft (2026-11-15).
 - [33 — Conversation workflows through interpreter procedures](33-procedure-adapter-extraction-proposal.md):
   list, load, create, send, close, delete and refresh enter through the
   interpreter; Codex exports the underlying operations. Includes the code
