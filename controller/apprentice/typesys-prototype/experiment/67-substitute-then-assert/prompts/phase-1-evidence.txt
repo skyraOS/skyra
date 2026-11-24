@@ -11,7 +11,7 @@ A step is lines of this kind:
   $n := ADDRESS / "words"            substitute a run of words in it, matched by its text
 and it ends with one final line:
   final: act: $h $a ...              run the head $h, with any arguments $a ...
-  final: return: done $e $g $a ...   the goal is done: $e, the exit status of the act that did it; then any answers to the frame that asked, each $g, the part of the goal it answers, then $a, the answer
+  final: return: done $e $g $a ...   the goal is done: $e, what in the frame shows it; then any answers to the frame that asked, each $g, the part of the goal it answers, then $a, the answer
   final: give-up                     give up: what this frame holds cannot reach the goal
 
 ADDRESS: a var's level and a part of it: $k, $k.field, $k[i] (item or line i, from 1), $k[i:j], combined: $1[1][2], $1[2].flags[1], $3.stdout[1].
@@ -21,7 +21,7 @@ Rules. A step that breaks one is refused, and you are asked again:
 - Substitute only from what you received and what arrived, never from a line of a step. Never substitute the same part twice in a step.
 - Every var a step declares is named in its final.
 - In an act, the first var named is the head: a tool's name.
-- done names first the exit status of the act that did it, 0, from what arrived.
+- done names first $e, what in the frame shows the goal is done.
 - Every answer in a return is two vars: a part of the goal, then a part of what arrived.
 - Number the step's lines from the next free level, in order.
 

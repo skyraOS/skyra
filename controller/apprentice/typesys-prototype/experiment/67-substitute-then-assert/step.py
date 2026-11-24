@@ -13,7 +13,7 @@ PHASE = int(os.environ.get("PHASE", "1"))
 PROMPT = os.environ.get("PROMPT", f"phase-{PHASE}")  # a variant of the phase's prompt, by its file in prompts/
 SYSTEM = open(os.path.join(HERE, "prompts", f"{PROMPT}.txt")).read().rstrip("\n")
 TOOLS = json.load(open(os.path.join(HERE, "tools.json")))
-EXIT_FIRST = "done $e" in SYSTEM  # proposal 67, Done leads with the exit status: checked where the prompt says it
+EVIDENCE_FIRST = "done $e" in SYSTEM  # proposal 67, Done leads with its evidence: checked where the prompt says it
 STEPS = 6  # the step bound: past it, the system gives up for the frame
 
 
@@ -146,13 +146,10 @@ class Frame:
             if len(groups[0]) > 1 or every[groups[0][0]]["v"] not in self.tools:
                 raise Refused("head", f"the act's head is not a tool's name")
         elif op == "done":
-            if EXIT_FIRST:
-                e = groups[0][0] if groups and len(groups[0]) == 1 else None
-                if e is None or not re.match(r'^\$\d+\.exit$', every[e]["addr"]) or not every[e]["arrived"]:
-                    raise Refused("evidence", "done does not name first the exit status of what arrived")
-                if every[e]["v"] != "0":
-                    raise Refused("evidence", f"${e}, the exit status done names, is {every[e]['v']}, not 0")
-                groups = groups[1:]
+            if EVIDENCE_FIRST:  # what the evidence is, is the model's judgement; that it is in the frame, substitution holds
+                if not groups or len(groups[0]) > 1:
+                    raise Refused("evidence", "done does not name first what in the frame shows the goal is done")
+                evidence, groups = every[groups[0][0]], groups[1:]
             if len(groups) % 2 or any(len(g) > 1 for g in groups):
                 raise Refused("item", "a return's answers are pairs of vars, with no join")
             for g, a in zip(groups[0::2], groups[1::2]):
@@ -170,7 +167,7 @@ class Frame:
                                   for i, n in enumerate(g))
         if op == "act":
             return op, [join(g) for g in groups]
-        return op, ([("exit", "0")] if EXIT_FIRST else []) + [
+        return op, ([("evidence " + evidence["addr"], evidence["v"])] if EVIDENCE_FIRST else []) + [
             (every[g[0]]["v"], every[a[0]]["v"]) for g, a in zip(groups[0::2], groups[1::2])]
 
 
