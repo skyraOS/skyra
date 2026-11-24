@@ -99,7 +99,7 @@ class Frame:
         if not lines:
             raise Refused("instr", "the step is empty")
         *body, send = lines
-        level, decl = self.next, {}
+        level, decl, evidence = self.next, {}, None
         for line in body:
             m = re.match(r'^\$(\d+) := (\S+)(?: / "(.*)")?$', line)
             if not m:
@@ -167,7 +167,7 @@ class Frame:
                                   for i, n in enumerate(g))
         if op == "act":
             return op, [join(g) for g in groups]
-        return op, ([("evidence " + evidence["addr"], evidence["v"])] if EVIDENCE_FIRST else []) + [
+        return op, ([("evidence " + evidence["addr"], evidence["v"])] if evidence else []) + [
             (every[g[0]]["v"], every[a[0]]["v"]) for g, a in zip(groups[0::2], groups[1::2])]
 
 

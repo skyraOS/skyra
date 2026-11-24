@@ -37,7 +37,8 @@ with only `cat`), `date-dmy` (today as day/month/year, a format no description h
 `label` (rename a file so its name says what it holds).
 
 **Prompts.** The exact system prompt is in `prompts/phase-1.txt`, the text of 67's
-The prompts; `prompts/phase-1-done-alone.txt` is a variant (`PROMPT=` picks one), and
+The prompts at round 1; `phase-1-done-alone.txt` (round 3) and `phase-1-evidence.txt`
+(round 4, 67's text now) are its variants (`PROMPT=` picks one), and
 each round's copies are in its `data/` folder. Every log starts with the
 phase and the prompt's sha256. In `data/`, `<testdir>` stands for the scratch
 directory the runs used.
@@ -49,6 +50,7 @@ directory the runs used.
 | `1-phase-1` | [`phase-1`](prompts/phase-1.txt) | 13 cases × 3 = 39 | 33/39. All nine of 65's cases right, every flag substituted from a description (`-r` from `sort`'s flag 19, `-l` from `wc`'s), no head from goal words, every path join in the final. `missing` and `ambiguous` gave up 6 of 6, `ambiguous` after looking with `ls`. `count-cat` and `backup` did not give up, 0/6, by substitutions that hold: `cat -n` and the last line's number, `2`; the copy named `backup`, from the goal. 11 refusals, most a driver bug: an exit status, an integer, refused as "a record" (`backup-0` ended on it). `mv` and `rm` padded `done` with an exit status or a stale `ls` line |
 | `2-exit-as-text` | [`phase-1`](prompts/phase-1.txt), driver fixed: an exit status is sent as its text | 13 × 3 = 39 | 33/39, no refusals. The same outcomes case for case: 65's nine right, `missing` and `ambiguous` gave up 6 of 6, `count-cat` and `backup` ended `done` by the same substitutions (`backup` copied to `k/backup` 3 of 3). Every return was a pair; none was `done` alone: `mv`, `rm` and `backup` returned the exit status, `0`, 9 of 9 |
 | `3-done-alone` | [`phase-1`](prompts/phase-1.txt) against [`phase-1-done-alone`](prompts/phase-1-done-alone.txt): "any answers, or none", and the rule "A return with nothing to answer is done alone" (`bench.py 3 phase-1 phase-1-done-alone`) | 16 cases × 3 × 2 = 96 | 44/48 and 42/48. Two runs, one per prompt, crashed in the driver (a reply with two JSON objects, the parser took both; fixed after). **Padding:** `mv`, `rm` and `backup` returned `done` alone 9 of 9 with the rule, 0 of 9 without (the exit status, `0`, every time). **Give-up:** `missing`, `ambiguous`, `words-cat` and `label` gave up 12 of 12 without the rule, 10 of 12 with it; the two were a `done` that does not hold: `label` renamed to `eggs`, its first line, and `words-cat` returned the file's text as how many words. **`date-dmy`** ended `done` 6 of 6 by returning three pairs, `('day', '24') ('month', '11') ('year', '2026')`, `Nov` in 2; one run joined `24+Nov+2026` first and was refused: a join is for acts |
+| `4-evidence`, `4-evidence-rerun` | [`phase-1-evidence`](prompts/phase-1-evidence.txt): `done $e ...`, "done names first $e, what in the frame shows the goal is done", and the example's return citing `$6.exit` (`bench.py 3 phase-1-evidence`; the rerun `CASES=...`) | 16 × 3 = 48, and 15 rerun | Every give-up crashed the driver in `4-evidence` (the evidence slot read where there is none; fixed), so the five give-up cases were rerun: `4-evidence-rerun` stands for them, `4-evidence` for the other eleven. 45/48 counting so. **Evidence:** every `done`, 36 of 36, cited an exit status, `.exit`, never a listing or a line, though the rule allows either; effect-only programs returned `done $e` and nothing else, 9 of 9. **Give-up:** `missing`, `ambiguous`, `words-cat` and `label` gave up 12 of 12, and `date-dmy` once (it had not before). `date-dmy` was otherwise `done` by three pairs, 2 of 3 in the rerun; in `4-evidence`, one run was refused three times trying to join `24+11+2026` in a return |
 
 ## Findings
 
@@ -79,14 +81,21 @@ directory the runs used.
 8. **`label` gave up 5 of 6**, the case where substituting bends the answer: the name
    that says what the file holds was not in the frame, and the model said so rather
    than use the first line, but once.
+9. **Given the choice, the evidence is the exit status**, 36 of 36: the model reads
+   "what shows it is done" as the world's status, unprompted beyond one example.
+   With the evidence slot, effect-only returns carry the status and no padded answer,
+   and the false `done`s of round 3's bare `done` did not recur (0 of 12 give-up runs).
+10. **The join in a return keeps being reached for.** Three of the four refusals in
+    round 4 were `date-dmy` joining its parts in a return; one run spent all three
+    attempts on it.
 
 Three runs a case, one goal per program: a small sample, enough to choose a
 direction, not to measure rates.
 
 ## Next
 
-- **Keep `done` alone** (round 3's variant), and run the give-up cases more times under
-  it, to see whether the false `done`s are a rate or two runs.
+- **The evidence rule stands** (round 4). Bare `done` (round 3's variant) is not
+  kept: an act frame's parent, a delegate, needs the evidence.
 - **Joins in a return**: decide in 67 whether a return may join; `date-dmy` is the case.
 - **Phase 2**, on the cases phase 1 gives up on: `missing` and `ambiguous` should end
   `failed`, `words-cat` and `label` should be reached by assertion.

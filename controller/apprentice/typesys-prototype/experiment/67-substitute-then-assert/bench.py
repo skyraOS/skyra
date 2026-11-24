@@ -63,6 +63,8 @@ def one(prompt, case, rep):
 if __name__ == "__main__":
     reps, prompts = int(sys.argv[1]), sys.argv[2:] or [f"phase-{PHASE}"]
     cases = sorted(os.path.basename(c)[5:-5] for c in glob.glob(os.path.join(T, "case-*.json")))
+    if os.environ.get("CASES"):  # a rerun of some cases: CASES=missing,label
+        cases = [c for c in cases if c in os.environ["CASES"].split(",")]
     for pr in prompts:
         os.makedirs(os.path.join(OUT, pr), exist_ok=True)
         subprocess.run([sys.executable, "-I", os.path.join(HERE, "step.py"), "--prompt"],
