@@ -70,11 +70,15 @@ literal, no `null`, no `exit(…)`: none is held by a var.
   came from the gap between them. One form is one reading and one
   introduction: 65's bijection, held by the syntax.
 - **A join is in the final, not in a declaration.** `$a+$b` joins two
-  parts as a path, with `'/'` between them, into one argument. Kept out
-  of declarations, every var is one address, so a trial that varies one
-  reading changes one var. The `'/'` is the operator's: phase 1 could not
-  make it, as no var holds it. Joins of other kinds, `-n5`, wait for a
-  case.
+  parts with `'/'` between them, into one argument of an act or one answer
+  of a return. Kept out of declarations, every var is one address, so a
+  trial that varies one reading changes one var. The `'/'` is the
+  operator's: phase 1 could not make it, as no var holds it. Joins of
+  other kinds, `-n5`, wait for a case.
+- **A return joins as an act does.** Asked for today as day/month/year,
+  the model returned the parts as three pairs, and tried to join them,
+  refused, in 4 of the experiment's rounds 3 and 4 runs: `24/11/2026` is a
+  join of three parts `date` printed, a substitution like any other.
 - **Substitution is from what was received and what arrived**, never from
   a line of a step.
 
@@ -186,11 +190,12 @@ the two never share a frame.
 | the Boundary denies it (invariant 2): creation cannot widen authority | the fault, derived at intake |
 | the goal is ambiguous where the frame cannot decide: two files match | the arrival holding both (Open 2) |
 
-- **Failed needs evidence; give-up needs none.** The driver checks
-  failed's shape: `$e` reads an arrived or received var, `$g` reads the
-  goal. A nonzero exit or a fault it checks for; that the evidence
-  contradicts the goal it does not, and the experiment counts the
-  failures that were not.
+- **Failed needs evidence; give-up needs none.** As with `done` (Done
+  leads with its evidence), which part is evidence is the model's
+  judgement, and the driver checks only failed's shape: `$e` is a part of
+  the frame, `$g` a part of the goal. That the evidence contradicts the
+  goal it does not check, and the experiment counts the failures that
+  were not.
 - **Every real failure costs a phase 2 frame.** A Boundary fault is the
   one the system could settle alone (Open 1).
 
@@ -208,6 +213,9 @@ single quotes, `'-r'`, or `null`. It has no `from`.
   the same value was asserted and held.
 - **An assertion names no address.** It is declared and named in the
   final like a substitution, and may be joined with one: `$7+$8`.
+- **An answer may be an assertion.** A count no tool prints, worked out
+  from what arrived, is a value no var holds: in phase 2 a return's answer
+  is a part of what arrived, or an assertion.
 
 ### The phase 2 frame
 
@@ -305,8 +313,9 @@ In `invariants/Invariants/Model.lean` and `Machine.lean`, before any Go:
 
 Both are level 10's layout without its premise: definitions, the frame,
 the lines, the rules, the example. Phase 2 is phase 1 with additions,
-marked here with `+` in the margin (not part of the prompt), and one
-change, marked `~`: the outcome that is not `done`.
+marked here with `+` in the margin (not part of the prompt), and two
+changes, marked `~`: the outcome that is not `done`, and an answer that
+may be an assertion.
 
 ### Phase 1: substitute
 
@@ -328,7 +337,7 @@ and it ends with one final line:
   final: give-up                     give up: what this frame holds cannot reach the goal
 
 ADDRESS: a var's level and a part of it: $k, $k.field, $k[i] (item or line i, from 1), $k[i:j], combined: $1[1][2], $1[2].flags[1], $3.stdout[1].
-In the final, $a+$b joins two parts as a path, with '/' between them, into one argument.
+In the final, $a+$b joins two parts with '/' between them, into one argument or one answer.
 
 Rules. A step that breaks one is refused, and you are asked again:
 - Substitute only from what you received and what arrived, never from a line of a step. Never substitute the same part twice in a step.
@@ -376,18 +385,18 @@ Reply with JSON and nothing else: {"step": "<the lines, separated by \n>"}
   and it ends with one final line:
     final: act: $h $a ...              run the head $h, with any arguments $a ...
     final: return: done $e $g $a ...   the goal is done: $e, what in the frame shows it; then any answers to the frame that asked, each $g, the part of the goal it answers, then $a, the answer
-~   final: return: failed $e $g        the goal cannot be done: $e, a part of what arrived or was received that shows it; $g, the part of the goal it contradicts
+~   final: return: failed $e $g        the goal cannot be done: $e, what in the frame shows it; $g, the part of the goal it contradicts
 
   ADDRESS: a var's level and a part of it: $k, $k.field, $k[i] (item or line i, from 1), $k[i:j], combined: $1[1][2], $1[2].flags[1], $3.stdout[1].
 + VALUE: words in single quotes, 'notes.txt'; or null (nothing: no argument).
-  In the final, $a+$b joins two parts as a path, with '/' between them, into one argument.
+  In the final, $a+$b joins two parts with '/' between them, into one argument or one answer.
 
   Rules. A step that breaks one is refused, and you are asked again:
     - Substitute only from what you received and what arrived, never from a line of a step. Never substitute the same part twice in a step.
     - Every var a step declares is named in its final.
     - In an act, the first var named is the head: a tool's name.
     - done names first $e, what in the frame shows the goal is done.
-- Every answer in a return is two vars: a part of the goal, then a part of what arrived.
+~   - Every answer in a return is two vars: a part of the goal, then a part of what arrived or an assertion.
 +   - Assert only what no var holds. A value a var holds, a flag among them, is substituted.
 +   - An assertion is remembered with everything this frame holds: the same frame will mean the same value again.
     - Number the step's lines from the next free level, in order.

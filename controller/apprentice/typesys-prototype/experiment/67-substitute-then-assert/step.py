@@ -1,10 +1,12 @@
-"""Experiment 67, phase 1: can the model reach a goal by substitution alone?
+"""Experiment 67: substitution first, and assertion after a give-up.
 
 A frame receives one value, $1: the goal, then each tool with its man page's
 description (tools.json). Claude writes a step: vars, each a part of what
 was received or arrived, and a final that acts, returns done, or gives up.
 The checker refuses it by 67's rules or runs it; what ran arrives as the
-next var. Phase 2 is not built. Usage: PHASE=1 python3 -I step.py CASE.json
+next var. At PHASE=2 a give-up opens a phase 2 frame: what phase 1 held,
+its give-up left out, under a prompt that adds assert and ends done or
+failed. Usage: PHASE=2 PROMPT=phase-1-join python3 -I step.py CASE.json
 """
 import hashlib, json, os, re, subprocess, sys
 
@@ -12,9 +14,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PHASE = int(os.environ.get("PHASE", "1"))
 PROMPT = os.environ.get("PROMPT", f"phase-{PHASE}")  # a variant of the phase's prompt, by its file in prompts/
 SYSTEM = open(os.path.join(HERE, "prompts", f"{PROMPT}.txt")).read().rstrip("\n")
+PROMPT2 = os.environ.get("PROMPT2", "phase-2")
+SYSTEM2 = open(os.path.join(HERE, "prompts", f"{PROMPT2}.txt")).read().rstrip("\n")
 TOOLS = json.load(open(os.path.join(HERE, "tools.json")))
-EVIDENCE_FIRST = "done $e" in SYSTEM  # proposal 67, Done leads with its evidence: checked where the prompt says it
-STEPS = 6  # the step bound: past it, the system gives up for the frame
+STEPS = 6  # the step bound: past it, the system gives up for a phase 1 frame, and fails a phase 2 frame
 
 
 class Refused(Exception):
@@ -93,18 +96,35 @@ class Frame:
         out.append(f"Next free level: ${self.next}")
         return "\n".join(out)
 
-    def check(self, step):
-        """Phase 1: `$n := ADDRESS [/ "words"]`, then `final: act:`, `final: return: done`, or `final: give-up`."""
+    def check(self, step, system):
+        """`$n := ADDRESS [/ "words"]`, and in phase 2 `assert $n := VALUE`; then a final:
+        `act:`, `return: done`, and `give-up` in phase 1 or `return: failed` in phase 2."""
+        phase2 = system is SYSTEM2
+        evidence_first = "done $e" in system  # 67, Done leads with its evidence: checked where the prompt says it
+        join_return = "one answer" in system  # 67: a return joins as an act does, where the prompt says it
         lines = [l.strip() for l in step.strip().split("\n") if l.strip()]
         if not lines:
             raise Refused("instr", "the step is empty")
         *body, send = lines
         level, decl, evidence = self.next, {}, None
         for line in body:
+            m = re.match(r"^assert \$(\d+) := ('[^']*'|null)$", line) if phase2 else None
+            if m:
+                n, val = int(m.group(1)), m.group(2)
+                if n != level:
+                    raise Refused("instr", f"${n} is not the next free level, ${level}")
+                lit = None if val == "null" else val[1:-1]
+                if lit and len(lit) > 2 and any(words_in(text(v), lit) for v in self.held.values()):
+                    raise Refused("copies", f"'{lit}' is text a var holds: substitute it instead")
+                decl[n] = {"addr": None, "words": None, "v": lit, "goal": False, "arrived": False,
+                           "asserted": True, "line": line}
+                level += 1
+                continue
             m = re.match(r'^\$(\d+) := (\S+)(?: / "(.*)")?$', line)
             if not m:
                 if re.match(r'^(cut|sub|assert) ', line):
-                    raise Refused("instr", f"not a line of a step: {line}: a line is $n := ADDRESS or $n := ADDRESS / \"words\"")
+                    raise Refused("instr", f"not a line of a step: {line}: a line is $n := ADDRESS or $n := ADDRESS / \"words\""
+                                  + (", or assert $n := VALUE" if phase2 else ""))
                 raise Refused("instr", f"not a line of a step: {line}")
             n, addr, w = int(m.group(1)), m.group(2), m.group(3)
             if n != level:
@@ -118,16 +138,19 @@ class Frame:
                 raise Refused("repeated", f"{addr}{' / ' + repr(w) if w else ''} is substituted twice")
             decl[n] = {"addr": addr, "words": w, "v": v,
                        "goal": re.match(r'^\$1\[1\](?=\[|\.|$)', addr) is not None,
-                       "arrived": int(ADDR.match(addr).group(1)) != 1}
+                       "arrived": int(ADDR.match(addr).group(1)) != 1, "asserted": False,
+                       "line": f"${n} := {addr}" + (f' / "{w}"' if w is not None else "")}
             level += 1
         every = {**self.declared, **decl}
-        if send == "final: give-up":
+        if send == "final: give-up" and not phase2:
             op, groups = "give-up", []
         else:
-            m = re.match(r'^final: (act:|return: done)((?: \$\d+(?:\+\$\d+)*)*)$', send)
+            outs = "return: done|return: failed" if phase2 else "return: done"
+            m = re.match(r'^final: (act:|' + outs + r')((?: \$\d+(?:\+\$\d+)*)*)$', send)
             if not m:
-                raise Refused("instr", f"the step does not end in a final line, final: act: ..., final: return: done ... or final: give-up: {send}")
-            op = "act" if m.group(1) == "act:" else "done"
+                raise Refused("instr", "the step does not end in a final line, final: act: ..., final: return: done ... or "
+                              + ("final: return: failed ..." if phase2 else "final: give-up") + f": {send}")
+            op = {"act:": "act", "return: done": "done", "return: failed": "failed"}[m.group(1)]
             groups = [[int(x[1:]) for x in g.split("+")] for g in m.group(2).split()]
         names = [n for g in groups for n in g]
         for n in names:
@@ -140,35 +163,48 @@ class Frame:
             for n in g:
                 if isinstance(every[n]["v"], int):  # an exit status is sent as its text
                     every[n]["v"] = str(every[n]["v"])
-                if not isinstance(every[n]["v"], str):
+                if every[n]["v"] is None and len(g) > 1:
+                    raise Refused("instr", f"${n} is null, nothing, and cannot be joined")
+                if every[n]["v"] is not None and not isinstance(every[n]["v"], str):
                     raise Refused("whole", f"${n} holds a record or a series, not text: substitute a part of it")
         if op == "act":
             if len(groups[0]) > 1 or every[groups[0][0]]["v"] not in self.tools:
                 raise Refused("head", f"the act's head is not a tool's name")
-        elif op == "done":
-            if EVIDENCE_FIRST:  # what the evidence is, is the model's judgement; that it is in the frame, substitution holds
+        elif op in ("done", "failed"):
+            if op == "failed" or evidence_first:  # which part is evidence is the model's judgement; it must be in the frame
                 if not groups or len(groups[0]) > 1:
-                    raise Refused("evidence", "done does not name first what in the frame shows the goal is done")
+                    raise Refused("evidence", f"{op} does not name first what in the frame shows it")
                 evidence, groups = every[groups[0][0]], groups[1:]
-            if len(groups) % 2 or any(len(g) > 1 for g in groups):
-                raise Refused("item", "a return's answers are pairs of vars, with no join")
-            for g, a in zip(groups[0::2], groups[1::2]):
-                if not every[g[0]]["goal"]:
-                    raise Refused("item", f"${g[0]} is not a part of the goal")
-                if not every[a[0]]["arrived"]:
-                    raise Refused("item", f"${a[0]} is not a part of what arrived")
+                if evidence["asserted"]:
+                    raise Refused("evidence", "the evidence is an assertion, not a part of the frame")
+            if op == "failed":
+                if len(groups) != 1 or len(groups[0]) > 1 or not every[groups[0][0]]["goal"]:
+                    raise Refused("item", "failed names its evidence, then one part of the goal it contradicts")
+            else:
+                if len(groups) % 2 or any(len(g) > 1 for g in groups[0::2]):
+                    raise Refused("item", "a return's answers are pairs of vars" + ("" if join_return else ", with no join"))
+                if not join_return and any(len(g) > 1 for g in groups):
+                    raise Refused("item", "a return's answers are pairs of vars, with no join")
+                for g, a in zip(groups[0::2], groups[1::2]):
+                    if not every[g[0]]["goal"]:
+                        raise Refused("item", f"${g[0]} is not a part of the goal")
+                    for n in a:
+                        if not (every[n]["arrived"] or (phase2 and every[n]["asserted"])):
+                            raise Refused("item", f"${n} is not a part of what arrived" + (" or an assertion" if phase2 else ""))
         for n in sorted(decl):
-            d = decl[n]
-            self.lines[n] = f"${n} := {d['addr']}" + (f' / "{d["words"]}"' if d["words"] is not None else "")
-        self.lines[level - 0.5] = send
+            self.lines[n] = decl[n]["line"]
+        if op != "give-up":  # a phase 2 frame holds phase 1's lines, without its give-up
+            self.lines[level - 0.5] = send
         self.declared.update(decl)
         self.next = level
         join = lambda g: "/".join(str(every[n]["v"]).strip("/") if i else str(every[n]["v"]).rstrip("/")
                                   for i, n in enumerate(g))
         if op == "act":
-            return op, [join(g) for g in groups]
-        return op, ([("evidence " + evidence["addr"], evidence["v"])] if evidence else []) + [
-            (every[g[0]]["v"], every[a[0]]["v"]) for g, a in zip(groups[0::2], groups[1::2])]
+            return op, [None if every[g[0]]["v"] is None else join(g) for g in groups]
+        head = [("evidence " + (evidence["addr"] or ""), evidence["v"])] if evidence else []
+        if op == "failed":
+            return op, head + [("goal", every[groups[0][0]]["v"])]
+        return op, head + [(every[g[0]]["v"], join(a)) for g, a in zip(groups[0::2], groups[1::2])]
 
 
 def ask(system, prompt):
@@ -190,41 +226,54 @@ def ask(system, prompt):
         raise SystemExit(f"unparsed reply: {res[:500]!r}")
 
 
-def run(goal, tools, cwd):
-    f = Frame(goal, tools)
-    print(f"--- prompt: phase {PHASE}, {PROMPT}, sha256 {hashlib.sha256(SYSTEM.encode()).hexdigest()[:12]}")
+def frame(f, system, name, cwd):
+    """Steps of one phase, up to the bound. Returns how it ended: done, failed, give-up, or None if it stopped."""
+    print(f"--- prompt: phase {2 if system is SYSTEM2 else 1}, {name}, sha256 {hashlib.sha256(system.encode()).hexdigest()[:12]}")
     for _ in range(STEPS):
         prompt = f.render()
         for attempt in range(3):
-            step = ask(SYSTEM, prompt)
+            step = ask(system, prompt)
             print(f"--- ask (level ${f.next}), attempt {attempt + 1}\n{step}")
             try:
-                op, parts = f.check(step)
+                op, parts = f.check(step, system)
                 break
             except Refused as r:
                 print(f"REFUSED {r.code}: {r.why}")
                 prompt = f.render() + f"\n\nYour step was refused: {r.code}: {r.why}\nThe step:\n{step}"
         else:
             print("=== refused three times")
-            return
+            return None
         if op == "give-up":
             print("=== give-up by model")
-            return
-        if op == "done":
-            print("=== return done" + "".join(f"; {g!r}: {v!r}" for g, v in parts))
-            return
-        if any("/" in v and not v.startswith(HERE) for v in parts):
-            print(f"BLOCKED {parts}: a path outside the test directory")
-            return
+            return op
+        if op in ("done", "failed"):
+            print(f"=== return {op}" + "".join(f"; {g!r}: {v!r}" for g, v in parts))
+            return op
+        argv = [v for v in parts if v is not None]  # null is nothing: no argument
+        if any("/" in v and not v.startswith(HERE) for v in argv):
+            print(f"BLOCKED {argv}: a path outside the test directory")
+            return None
         try:
-            p = subprocess.run(parts, capture_output=True, text=True, cwd=cwd, stdin=subprocess.DEVNULL)
+            p = subprocess.run(argv, capture_output=True, text=True, cwd=cwd, stdin=subprocess.DEVNULL)
             arrival = {"exit": p.returncode, "stdout": p.stdout, "stderr": p.stderr}
         except OSError as e:  # a head that cannot be run arrives as a failure
             arrival = {"exit": 127 if isinstance(e, FileNotFoundError) else 126, "stdout": "", "stderr": str(e)}
-        print(f"=== ran {parts} -> {json.dumps(arrival)}")
+        print(f"=== ran {argv} -> {json.dumps(arrival)}")
         f.held[f.next] = arrival
         f.next += 1
+    if system is SYSTEM2:
+        print(f"=== failed by bound, {STEPS} steps")
+        return "failed"
     print(f"=== give-up by bound, {STEPS} steps")
+    return "give-up"
+
+
+def run(goal, tools, cwd):
+    f = Frame(goal, tools)
+    if frame(f, SYSTEM, PROMPT, cwd) == "give-up" and PHASE >= 2:
+        # the system's transition: a new frame holding what phase 1 held, its give-up left out (67, The phase 2 frame)
+        print("--- open phase 2")
+        frame(f, SYSTEM2, PROMPT2, cwd)
 
 
 if __name__ == "__main__":
