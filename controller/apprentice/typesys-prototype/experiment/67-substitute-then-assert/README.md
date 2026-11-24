@@ -1,0 +1,76 @@
+# Experiment: substitute, then assert (proposal 67)
+
+Date: 2026-11-24. Model: Claude Opus 5.5 (`claude-opus-5-5`, effort high) through
+the `claude` CLI, its own tools off.
+
+**Question.** With [67](../../../../../docs/next/proposal/67-substitute-then-assert-proposal.md)'s
+phase 1, substitution alone, does the model reach the goals substitution can reach,
+and give up on the ones it cannot?
+
+**Setup.** `step.py` is a driver outside the machine, started from a copy of
+[65](../65-cut-and-assert/)'s. A frame receives one value, `$1`: the goal, then each
+tool with its description. The model writes a step, `$n := ADDRESS` lines and one
+final (`act`, `return: done`, `give-up`); the driver checks it by the rules (refusing
+with a code and asking again, at most three attempts), runs the act for real, and
+gives what ran back as the next var. Paths outside the test directory are never run.
+Past six steps the system gives up for the frame, logged as `give-up by bound`. Phase
+2 is not built.
+
+```sh
+./setup.sh
+PHASE=1 python3 -u -I step.py testdir/case-sort.json
+OUT=data/<round> python3 -I bench.py 3
+```
+
+**Tools.** `tools.py` writes `tools.json` from the macOS man pages: each binary's
+NAME line, SYNOPSIS, and every flag in its DESCRIPTION, each with the first sentence
+the page gives it (`ls` 46 flags, `sort` 35, `cp` 17, `date` 10, `rm` 10, `cat` 8,
+`wc` 6, `mv` 5). A copy is in each round's `data/` folder.
+
+**Cases.** `setup.sh` makes 65's nine (`ls`/`cat` on two directories, `wc`, `date`,
+`mv`, `rm`, both scatters, `sort`), which should end `done`, and four that phase 1
+should give up on: `count-cat` (count lines with only `cat`), `backup` (a copy needs a
+name), `missing` (the file does not exist), `ambiguous` ("the only file" where there
+are two).
+
+**Prompts.** The exact system prompt is in `prompts/phase-1.txt`, the text of 67's
+The prompts, and each round's copy is in its `data/` folder. Every log starts with the
+phase and the prompt's sha256. In `data/`, `<testdir>` stands for the scratch
+directory the runs used.
+
+## Rounds
+
+| `data/` | Prompt | Runs | Result |
+|---|---|---|---|
+| `1-phase-1` | [`phase-1`](prompts/phase-1.txt) | 13 cases × 3 = 39 | 33/39. All nine of 65's cases right, every flag substituted from a description (`-r` from `sort`'s flag 19, `-l` from `wc`'s), no head from goal words, every path join in the final. `missing` and `ambiguous` gave up 6 of 6, `ambiguous` after looking with `ls`. `count-cat` and `backup` did not give up, 0/6, by substitutions that hold: `cat -n` and the last line's number, `2`; the copy named `backup`, from the goal. 11 refusals, most a driver bug: an exit status, an integer, refused as "a record" (`backup-0` ended on it). `mv` and `rm` padded `done` with an exit status or a stale `ls` line |
+| `2-exit-as-text` | [`phase-1`](prompts/phase-1.txt), driver fixed: an exit status is sent as its text | 13 × 3 = 39 | 33/39, no refusals. The same outcomes case for case: 65's nine right, `missing` and `ambiguous` gave up 6 of 6, `count-cat` and `backup` ended `done` by the same substitutions (`backup` copied to `k/backup` 3 of 3). Every return was a pair; none was `done` alone: `mv`, `rm` and `backup` returned the exit status, `0`, 9 of 9 |
+
+## Findings
+
+1. **Full descriptions make flags substitutions.** Every flag in every run was
+   substituted from its tool's description; no case needed a value no var held to
+   reach 65's goals.
+2. **The model gives up when it should and only then**, on the cases it could not
+   reach: a file that does not exist, and two files where the goal says one. It gave
+   up without retrying, on the step after the arrival that showed it.
+3. **Substitution reaches further than the cases assumed.** A count was read off
+   `cat -n`'s numbering, and a new file's name was a goal word. Neither is a
+   creation: both values were in the frame. A case that should give up needs a value
+   that is in no var, the goal's words included.
+4. **Padding came back where the return asks for pairs.** In 78 runs a return of
+   `done` alone was never written: effect-only programs returned an exit status, or
+   in round 1 an earlier arrival, as their answer, as level 9 padded before level 10.
+   The prompt's grammar says "any answers", but its one example returns one.
+5. **Six of 39 is the case design, not the model.** Round 2 repeats round 1 outcome
+   for outcome without the refusals, so the driver bug cost asks, not answers.
+
+Three runs a case, one goal per program: a small sample, enough to choose a
+direction, not to measure rates.
+
+## Next
+
+- **Cases that should give up**, with a value no var holds, the goal's words
+  included: a name the goal does not say, or text to write that is not in the frame.
+- **A return with no answers**, shown in the prompt (an example of `done` alone) or
+  stated in a rule, to see whether the padding goes as it did at level 10.
+- **Phase 2**, once phase 1 gives up only where it should.
