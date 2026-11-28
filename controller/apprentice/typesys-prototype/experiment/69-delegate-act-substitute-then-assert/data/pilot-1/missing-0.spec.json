@@ -1,0 +1,13 @@
+{
+  "context": {
+    "goal": "Show the contents of the missing file.",
+    "file": "<case>/input/missing.txt",
+    "steps": [
+      "Read the missing file and return its contents."
+    ]
+  },
+  "tools": [
+    "cat",
+    "ls"
+  ]
+}
