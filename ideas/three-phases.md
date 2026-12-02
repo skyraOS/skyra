@@ -7,7 +7,7 @@
                 user
                  │ endorses
                  ▼
-     plan @ {user, planner}            │ authority
+     tree @ {user, plan}               │ authority
                  │                     ▼ (endorsement, tools)
           ┌──────┴──────┐
           ▼             ▼
@@ -46,14 +46,31 @@ Builds on [create-spec](create-spec.md) and
 
 1. **Spec.** Free back-and-forth with the user that ends in a spec.
    [create-spec](create-spec.md) is the proposed design for this.
-2. **Tree.** Build the plan from the spec: a hierarchy of nodes. This is the
+2. **Tree.** Build the tree from the spec: a hierarchy of nodes. This is the
    tree's starting structure before anything runs.
-3. **Execution.** The phase experiments 65 to 76 have been working on, except
+3. **Execute.** The phase experiments 65 to 76 have been working on, except
    the tree already exists. Execution starts at the leaves and works back up:
    a node runs once its children have returned.
 
 In 76, one run does phases 2 and 3 together: delegate frames build the tree
 while act frames work through it. This splits them apart.
+
+## Names
+
+| Phase | Name | Produces |
+| --- | --- | --- |
+| Spec | `think` | a spec |
+| Tree | `plan` | a tree |
+| Execute | `executor` | a result |
+
+- `think` is the agent described in [think](../docs/next/think.md): the
+  read-only conversation with the user that produces a spec.
+- `plan` is the agent. What it produces is called a tree, not a plan.
+  Whether the tree is code or data is decided later.
+- `executor` is not a third agent. It's the execution engine, the same one
+  `think` and `plan` run on. Execution isn't called `act`: `act` is the name
+  for leaf nodes. [think](../docs/next/think.md) uses `act` for all of
+  execution, which predates this.
 
 ## Nodes
 
@@ -77,7 +94,7 @@ something has looked. A node may depend on a need ("which files are invoices")
 rather than on a particular sibling. See
 [dependencies as needs](dependencies-as-needs.md).
 
-## The plan as a diffable artifact
+## The tree as a diffable artifact
 
 Phase 2 writes the tree to a file. After the run, rebuild the tree as it
 actually ran from the event log: `delegate` events carry `child_spec`,
@@ -85,7 +102,7 @@ actually ran from the event log: `delegate` events carry `child_spec`,
 stopped trying. Write both trees in the same format and diff them:
 
 - **There at the start, completed:** the starting structure held.
-- **There at the start, failed:** the plan was wrong there.
+- **There at the start, failed:** planning was wrong there.
 - **Created during the run:** where the structure grew.
 
 No versioning yet. The tree as it ran can be rebuilt after the fact, so
